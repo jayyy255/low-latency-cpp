@@ -71,6 +71,10 @@ public:
         return capacity_ == 0 ? 0.0 : (100.0 * static_cast<double>(inUse_) / static_cast<double>(capacity_));
     }
 
+    const void* baseAddress() const noexcept { return static_cast<const void*>(storage_.data()); }
+    std::size_t slotStride() const noexcept { return sizeof(Slot); }
+    std::size_t freeHeadIndex() const noexcept { return freeHead_; }
+
 private:
     static constexpr std::size_t INVALID_INDEX = ~static_cast<std::size_t>(0);
 

@@ -173,6 +173,8 @@ void TCPServer::handleClientRead(int clientFd, const OrderHandler& handler) {
     }
 
     // Parse length-prefixed frames: [uint32_t frameLen][OrderRequestPacket]
+    // Batch all replies for this read event into one sendAll() to minimize syscalls.
+    std::vector<uint8_t> replyBatch;
     std::size_t offset = 0;
     while (state.readBuf.size() - offset >= FRAME_PREFIX_LEN) {
         uint32_t frameLenNet = 0;
@@ -199,16 +201,20 @@ void TCPServer::handleClientRead(int clientFd, const OrderHandler& handler) {
             ExecutionReportPacket rep = handler(req);
             finalizeExecutionReportPacket(rep);
 
-            uint8_t outFrame[FRAME_PREFIX_LEN + sizeof(ExecutionReportPacket)];
+            const std::size_t frameSize = FRAME_PREFIX_LEN + sizeof(ExecutionReportPacket);
+            const std::size_t pos       = replyBatch.size();
+            replyBatch.resize(pos + frameSize);
             uint32_t outLenNet = htonl(static_cast<uint32_t>(sizeof(ExecutionReportPacket)));
-            std::memcpy(outFrame, &outLenNet, FRAME_PREFIX_LEN);
-            std::memcpy(outFrame + FRAME_PREFIX_LEN, &rep, sizeof(ExecutionReportPacket));
-
-            if (!sendAll(clientFd, outFrame, sizeof(outFrame))) {
-                closeClient(clientFd);
-                return;
-            }
+            std::memcpy(replyBatch.data() + pos, &outLenNet, FRAME_PREFIX_LEN);
+            std::memcpy(replyBatch.data() + pos + FRAME_PREFIX_LEN, &rep, sizeof(ExecutionReportPacket));
             reportsSent_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    if (!replyBatch.empty()) {
+        if (!sendAll(clientFd, replyBatch.data(), replyBatch.size())) {
+            closeClient(clientFd);
+            return;
         }
     }
 

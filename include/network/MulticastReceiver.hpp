@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 
 namespace trading::net {
@@ -24,6 +25,7 @@ public:
     void leave();
 
     ssize_t receive(uint8_t* buffer, std::size_t maxLen);
+    ssize_t receive(std::span<uint8_t> buffer) { return receive(buffer.data(), buffer.size()); }
     bool    setTimeoutMs(int timeoutMs);
 
     int  fd() const noexcept { return sockFd_; }

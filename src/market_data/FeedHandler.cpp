@@ -93,7 +93,7 @@ void FeedHandler::run(std::atomic<bool>& runningFlag, uint64_t maxEvents) {
     uint64_t processed = 0;
 
     while (runningFlag.load(std::memory_order_relaxed)) {
-        ssize_t n = receiver_.receive(rxBuf, sizeof(rxBuf));
+        ssize_t n = receiver_.receive(std::span<uint8_t>(rxBuf));
         if (n > 0) {
             const TimestampNs ts = nowMonotonicNs();
             processRawPacket(rxBuf, static_cast<std::size_t>(n), ts);

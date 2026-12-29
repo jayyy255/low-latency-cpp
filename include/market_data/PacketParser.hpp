@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace trading::market_data {
 
@@ -34,7 +35,18 @@ inline const char* parseErrorToString(ParseError err) noexcept {
 
 class PacketParser {
 public:
-    // Zero-copy decode & validate MarketDataPacket into MarketEvent.
+    // Zero-copy C++20 std::span decode & validation APIs
+    static ParseError parseMarketData(std::span<const uint8_t> bytes,
+                                      net::MarketEvent& outEvent,
+                                      TimestampNs receiveTsNs) noexcept;
+
+    static ParseError validateOrderRequest(std::span<const uint8_t> bytes,
+                                           net::OrderRequestPacket& outPkt) noexcept;
+
+    static ParseError validateExecutionReport(std::span<const uint8_t> bytes,
+                                              net::ExecutionReportPacket& outPkt) noexcept;
+
+    // Preserved pointer+length overloads delegating to std::span
     static ParseError parseMarketData(const uint8_t* buffer,
                                       std::size_t len,
                                       net::MarketEvent& outEvent,

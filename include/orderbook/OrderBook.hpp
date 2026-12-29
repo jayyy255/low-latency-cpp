@@ -26,6 +26,16 @@ public:
     OrderEntry* erase(OrderId id) noexcept;
     void        clear() noexcept;
     std::size_t size() const noexcept { return count_; }
+    std::size_t tableCapacity() const noexcept { return slots_.size(); }
+
+    struct IndexEntryView {
+        std::size_t       slotIdx;
+        OrderId           key;
+        const OrderEntry* value;
+        uint8_t           state;
+    };
+    std::vector<IndexEntryView> sampleOccupied(std::size_t maxCount = 8) const;
+    std::size_t                 tombstoneCount() const noexcept;
 
 private:
     struct Slot {
@@ -83,6 +93,8 @@ public:
     uint64_t    errorCount() const noexcept { return errorCount_; }
     uint64_t    poolExhaustions() const noexcept { return orderPool_.exhaustionCount(); }
     double      poolUtilizationPct() const noexcept { return orderPool_.utilizationPct(); }
+
+    std::string dumpInternalSnapshot(const std::string& label, std::size_t maxRows = 6) const;
 
 private:
     void addToLevel(Side side, Price price, Quantity qty) noexcept;

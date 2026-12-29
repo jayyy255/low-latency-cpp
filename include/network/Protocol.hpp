@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace trading::net {
 
@@ -18,14 +19,17 @@ enum class MsgType : uint16_t {
 };
 
 // Fast 32-bit FNV-1a checksum over payload bytes for malformed packet detection
-inline uint32_t computeChecksum(const void* data, std::size_t len) noexcept {
-    const auto* bytes = static_cast<const uint8_t*>(data);
+inline uint32_t computeChecksum(std::span<const uint8_t> bytes) noexcept {
     uint32_t hash = 2166136261U;
-    for (std::size_t i = 0; i < len; ++i) {
-        hash ^= bytes[i];
+    for (uint8_t b : bytes) {
+        hash ^= b;
         hash *= 16777619U;
     }
     return hash;
+}
+
+inline uint32_t computeChecksum(const void* data, std::size_t len) noexcept {
+    return computeChecksum(std::span<const uint8_t>(static_cast<const uint8_t*>(data), len));
 }
 
 #pragma pack(push, 1)

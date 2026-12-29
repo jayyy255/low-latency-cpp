@@ -2,6 +2,8 @@
 #include "concurrency/RingBuffer.hpp"
 
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 
 namespace trading::orderbook {
 
@@ -73,6 +75,25 @@ void FlatOrderIndex::clear() noexcept {
         s.state = 0;
     }
     count_ = 0;
+}
+
+std::vector<FlatOrderIndex::IndexEntryView> FlatOrderIndex::sampleOccupied(std::size_t maxCount) const {
+    std::vector<IndexEntryView> out;
+    out.reserve(maxCount);
+    for (std::size_t i = 0; i < slots_.size() && out.size() < maxCount; ++i) {
+        if (slots_[i].state == 1) {
+            out.push_back(IndexEntryView{i, slots_[i].key, slots_[i].value, slots_[i].state});
+        }
+    }
+    return out;
+}
+
+std::size_t FlatOrderIndex::tombstoneCount() const noexcept {
+    std::size_t cnt = 0;
+    for (const auto& s : slots_) {
+        if (s.state == 2) ++cnt;
+    }
+    return cnt;
 }
 
 // ---------------- Optimized OrderBook ----------------
@@ -315,6 +336,61 @@ std::vector<PriceLevel> OrderBook::getDepth(Side side, std::size_t maxLevels) co
     const auto& levels = (side == Side::Bid) ? bids_ : asks_;
     const std::size_t n = std::min(levels.size(), maxLevels);
     return std::vector<PriceLevel>(levels.begin(), levels.begin() + static_cast<std::ptrdiff_t>(n));
+}
+
+std::string OrderBook::dumpInternalSnapshot(const std::string& label, std::size_t maxRows) const {
+    std::ostringstream os;
+    os << "\n==================== ORDERBOOK SNAPSHOT: " << label
+       << " (symbolId=" << symbolId_ << ") ====================\n";
+    os << "Summary: liveOrders=" << orderIndex_.size()
+       << " | bidLevels=" << bids_.size() << " | askLevels=" << asks_.size()
+       << " | bestBid=" << (bids_.empty() ? 0 : bids_.front().price)
+       << " | bestAsk=" << (asks_.empty() ? 0 : asks_.front().price)
+       << " | spread=" << spread() << "\n";
+
+    // 1. Price Vectors (bids_ & asks_)
+    os << "\n[1] Price Vectors (std::vector<PriceLevel>, 32 B each, 2 per 64 B cache line):\n";
+    os << "  bids_ (size=" << bids_.size() << ", cap=" << bids_.capacity() << ", sorted DESC):\n";
+    for (std::size_t i = 0; i < std::min(bids_.size(), maxRows); ++i) {
+        os << "    bids_[" << i << "] (CacheLine " << (i / 2) << ") -> price=" << bids_[i].price
+           << ", totalQty=" << bids_[i].totalQuantity << ", orderCount=" << bids_[i].orderCount << "\n";
+    }
+    os << "  asks_ (size=" << asks_.size() << ", cap=" << asks_.capacity() << ", sorted ASC):\n";
+    for (std::size_t i = 0; i < std::min(asks_.size(), maxRows); ++i) {
+        os << "    asks_[" << i << "] (CacheLine " << (i / 2) << ") -> price=" << asks_[i].price
+           << ", totalQty=" << asks_[i].totalQuantity << ", orderCount=" << asks_[i].orderCount << "\n";
+    }
+
+    // 2. FlatOrderIndex + 3. ObjectPool (linked by exact pointer address!)
+    auto samples = orderIndex_.sampleOccupied(maxRows);
+    const auto baseAddr = reinterpret_cast<std::uintptr_t>(orderPool_.baseAddress());
+    const auto stride   = orderPool_.slotStride();
+
+    os << "\n[2] FlatOrderIndex (tableCap=" << orderIndex_.tableCapacity()
+       << ", occupied=" << orderIndex_.size()
+       << ", tombstones=" << orderIndex_.tombstoneCount() << "):\n";
+    for (const auto& s : samples) {
+        os << "    slots_[" << std::setw(5) << s.slotIdx << "] -> key(orderId)=" << s.key
+           << ", value(OrderEntry*)=" << static_cast<const void*>(s.value)
+           << ", state=1(occupied)\n";
+    }
+
+    os << "\n[3] ObjectPool<OrderEntry> (capacity=" << orderPool_.capacity()
+       << ", inUse=" << orderPool_.inUse()
+       << ", available=" << orderPool_.available()
+       << ", freeHead=" << orderPool_.freeHeadIndex()
+       << ", base=" << orderPool_.baseAddress() << "):\n";
+    for (const auto& s : samples) {
+        const auto addr = reinterpret_cast<std::uintptr_t>(s.value);
+        const std::size_t poolIdx = (addr - baseAddr) / stride;
+        os << "    pool[" << std::setw(5) << poolIdx << "] @ " << static_cast<const void*>(s.value)
+           << " -> { orderId=" << s.value->orderId
+           << ", side=" << (s.value->side == Side::Bid ? "Bid" : "Ask")
+           << ", price=" << s.value->price
+           << ", qty=" << s.value->quantity
+           << ", active=" << (s.value->active ? "true" : "false") << " }\n";
+    }
+    return os.str();
 }
 
 // ---------------- Baseline Unoptimized OrderBook ----------------

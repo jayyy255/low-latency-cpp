@@ -34,9 +34,15 @@ add_library(trading_core STATIC
     src/market_data/SequenceValidator.cpp
     src/market_data/PacketParser.cpp
     src/market_data/FeedHandler.cpp
+    src/market_data/ReorderBuffer.cpp
+    src/market_data/VenuePipeline.cpp
+    src/market_data/SnapshotRecovery.cpp
+    src/market_data/V2MarketHandler.cpp
     src/orderbook/PriceLevel.cpp
     src/orderbook/OrderBook.cpp
+    src/order_entry/OrderSender.cpp
     src/concurrency/RingBuffer.cpp
+    src/concurrency/MPSCQueue.cpp
     src/concurrency/ThreadManager.cpp
     src/monitoring/AsyncLogger.cpp
     src/monitoring/Metrics.cpp
@@ -69,6 +75,23 @@ target_link_libraries(feed_subscriber PRIVATE trading_core)
 add_executable(order_gateway src/apps/order_gateway_main.cpp)
 target_link_libraries(order_gateway PRIVATE trading_core)
 
+# Version 1 Active Architecture Executables (preserved alongside original apps)
+add_executable(v1_venue_sim exchange_simulator/v1_venue_sim_main.cpp)
+target_link_libraries(v1_venue_sim PRIVATE trading_core)
+
+add_executable(v1_market_data src/apps/v1_market_data_main.cpp)
+target_link_libraries(v1_market_data PRIVATE trading_core)
+
+add_executable(v1_order_entry src/apps/v1_order_entry_main.cpp)
+target_link_libraries(v1_order_entry PRIVATE trading_core)
+
+# Version 2 Revised Single-SPSC Multicast + Atomic SeqLock + Snapshot Recovery Executables
+add_executable(v2_multicast_sim exchange_simulator/v2_multicast_sim_main.cpp)
+target_link_libraries(v2_multicast_sim PRIVATE trading_core)
+
+add_executable(v2_market_handler src/apps/v2_market_handler_main.cpp)
+target_link_libraries(v2_market_handler PRIVATE trading_core)
+
 # Unit & Integration Tests
 enable_testing()
 
@@ -85,6 +108,10 @@ add_trading_test(test_ring_buffer        tests/test_ring_buffer.cpp)
 add_trading_test(test_object_pool        tests/test_object_pool.cpp)
 add_trading_test(test_async_logger       tests/test_async_logger.cpp)
 add_trading_test(test_integration        tests/test_integration.cpp)
+add_trading_test(test_reorder_buffer     tests/test_reorder_buffer.cpp)
+add_trading_test(test_mpsc_queue         tests/test_mpsc_queue.cpp)
+add_trading_test(test_v1_integration     tests/test_v1_integration.cpp)
+add_trading_test(test_v2_seqlock_recovery tests/test_v2_seqlock_recovery.cpp)
 
 # Performance Benchmarks
 function(add_trading_bench target_name src_file)
@@ -97,4 +124,5 @@ add_trading_bench(bench_orderbook           benchmarks/bench_orderbook.cpp)
 add_trading_bench(bench_packet_parser       benchmarks/bench_packet_parser.cpp)
 add_trading_bench(bench_e2e_pipeline        benchmarks/bench_e2e_pipeline.cpp)
 add_trading_bench(bench_perf_profiler       benchmarks/bench_perf_profiler.cpp)
+add_trading_bench(bench_v1_queues           benchmarks/bench_v1_queues.cpp)
 
